@@ -45,6 +45,7 @@ jobs:
             security/upstream.lock.json
             security/alpine-runtime.purls
             security/distro.json
+            security/glibc.cdx.json
             melange/*.yaml
           if-no-files-found: error
           retention-days: 1

@@ -17,7 +17,15 @@ SPEC.loader.exec_module(up)
 
 
 def copy_repo(destination: pathlib.Path) -> None:
-    for relative in (up.LOCK, up.PURLS, up.DISTRO, up.DEBUG_YAML, *up.MELANGE.values()):
+    for relative in (
+        up.LOCK,
+        up.PURLS,
+        up.DISTRO,
+        up.DEBUG_YAML,
+        up.GLIBC_YAML,
+        up.GLIBC_CDX,
+        *up.MELANGE.values(),
+    ):
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO_ROOT / relative, target)
@@ -85,6 +93,49 @@ class UpdateUpstreamTests(unittest.TestCase):
         del self.index["musl"]
         with self.assertRaises(up.UpdateError):
             up.apply_update(self.root, self.index)
+
+    def test_glibc_same_commit_is_a_noop(self):
+        commit = up.read_lock(self.root)["glibc"]["commit"]
+        before = (self.root / up.GLIBC_YAML).read_text(encoding="utf-8")
+        self.assertIsNone(up.apply_glibc(self.root, commit))
+        self.assertEqual((self.root / up.GLIBC_YAML).read_text(encoding="utf-8"), before)
+
+    def test_glibc_new_commit_bumps_epoch_registry_and_sbom(self):
+        old = up.read_lock(self.root)["glibc"]["commit"]
+        new = "a" * 40
+        text = (self.root / up.GLIBC_YAML).read_text(encoding="utf-8")
+        base = up.yaml_scalar(text, "version")
+        epoch = int(up.yaml_scalar(text, "epoch"))
+        self.assertEqual(up.apply_glibc(self.root, new), (old, new))
+
+        version = f"{base}-r{epoch + 1}"
+        text = (self.root / up.GLIBC_YAML).read_text(encoding="utf-8")
+        self.assertEqual(up.yaml_expected_commit(text), new)
+        self.assertEqual(up.yaml_scalar(text, "epoch"), str(epoch + 1))
+        self.assertEqual(up.read_lock(self.root)["glibc"]["commit"], new)
+
+        registry = json.loads((self.root / up.DISTRO).read_text(encoding="utf-8"))
+        entries = {p["name"]: p for p in registry["packages"]}
+        parent = entries[up.GLIBC_NAME]
+        self.assertEqual(parent["current_version"], version)
+        statuses = {r["version"]: r["status"] for r in parent["releases"]}
+        self.assertEqual(statuses[version], "supported")
+        self.assertEqual(statuses[f"{base}-r{epoch}"], "eol")
+        self.assertEqual(parent["releases"][0]["source"]["commit"], new)
+        for name in up.GLIBC_SUBPACKAGES:
+            self.assertEqual(entries[name]["current_version"], version)
+            self.assertEqual(entries[name]["releases"][0]["version"], version)
+        self.assertEqual(up.check(self.root), [])
+
+    def test_glibc_rejects_malformed_commit(self):
+        with self.assertRaises(up.UpdateError):
+            up.apply_glibc(self.root, "not-a-commit")
+
+    def test_check_detects_glibc_commit_drift(self):
+        lock = up.read_lock(self.root)
+        lock["glibc"]["commit"] = "b" * 40
+        up.write_lock(self.root, lock)
+        self.assertTrue(up.check(self.root))
 
     def test_check_detects_drift(self):
         path = self.root / up.PURLS

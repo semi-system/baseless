@@ -4,6 +4,11 @@
     "release": "3.24.3",
     "repository": "https://dl-cdn.alpinelinux.org/alpine/v3.24/main"
   },
+  "glibc": {
+    "repository": "https://gitlab.com/gnutools/glibc.git",
+    "branch": "release/2.44/master",
+    "commit": "c5c6fc6f449dbc95e3a68cacd61852dc0a48e57c"
+  },
   "build_only": [
     "lddtree"
   ],

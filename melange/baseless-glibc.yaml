@@ -42,16 +42,27 @@ pipeline:
       branch: release/${{package.version}}/master
       expected-commit: c5c6fc6f449dbc95e3a68cacd61852dc0a48e57c
 
-  # Backport upstream fixes until they land in the pinned commit.
-  # CVE-2026-84243 is not yet on release/2.44/master; the other two are on
-  # release/2.44/master (063fdd4c7e, fcfb867c58) but newer than the pin.
-  - uses: patch
-    with:
-      patches: |
-        melange/glibc-CVE-2026-84243.patch
-        melange/glibc-CVE-2026-115819.patch
+  # expected-commit is rewritten at build time by scripts/update-upstream.py
+  # to the current head of the tracked release branch (security/upstream.lock.json).
+  #
+  # Backport fixes that are not on that head yet. A patch whose fix is already
+  # on the branch is skipped; a patch that is neither applied nor applicable
+  # fails the build instead of shipping an unpatched glibc.
+  - name: Apply glibc backports
+    runs: |
+      for patch in \
+        melange/glibc-CVE-2026-84243.patch \
+        melange/glibc-CVE-2026-115819.patch \
         melange/glibc-CVE-2026-100290.patch
-      fuzz: 0
+      do
+        if git apply --reverse --check "$patch" 2>/dev/null; then
+          echo "already on release branch: $patch"
+        else
+          git apply --check "$patch"
+          git apply "$patch"
+          echo "applied: $patch"
+        fi
+      done
 
   - name: Configure glibc
     runs: |

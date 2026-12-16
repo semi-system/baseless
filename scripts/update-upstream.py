@@ -5,7 +5,8 @@ Nguồn sự thật: security/upstream.lock.json. Lệnh:
 
   check   (offline) kiểm tra lock khớp melange/*.yaml, security/alpine-runtime.purls
           và security/distro.json. Dùng trong CI và unit test.
-  update  tải APKINDEX của Alpine, nâng lock lên bản mới nhất rồi đồng bộ mọi nơi.
+  update  tải APKINDEX của Alpine và lấy commit mới nhất của nhánh glibc, nâng lock
+          lên bản mới nhất rồi đồng bộ mọi nơi.
 
 Ánh xạ gói Baseless:
   ca-certificates-bundle -> baseless-ca-certificates  (version/epoch lấy từ upstream)
@@ -18,12 +19,19 @@ import argparse
 import io
 import json
 import pathlib
+import copy
 import re
+import subprocess
 import sys
 import tarfile
 import urllib.request
 
 LOCK = "security/upstream.lock.json"
+GLIBC_YAML = "melange/baseless-glibc.yaml"
+GLIBC_CDX = "security/glibc.cdx.json"
+GLIBC_NAME = "baseless-glibc"
+GLIBC_SUBPACKAGES = ("baseless-glibc-dev", "baseless-glibc-utils", "baseless-glibc-gconv")
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 PURLS = "security/alpine-runtime.purls"
 DISTRO = "security/distro.json"
 MELANGE = {
@@ -55,6 +63,9 @@ def read_lock(root: pathlib.Path) -> dict:
     for name, version in lock["packages"].items():
         if not VERSION_RE.match(version):
             raise UpdateError(f"invalid version for {name}: {version}")
+    glibc = lock.get("glibc")
+    if glibc is not None and not COMMIT_RE.match(glibc.get("commit", "")):
+        raise UpdateError(f"invalid glibc commit in lock: {glibc.get('commit')}")
     return lock
 
 
@@ -97,6 +108,20 @@ def yaml_set_pin(text: str, name: str, version: str) -> str:
     return text
 
 
+def yaml_expected_commit(text: str) -> str | None:
+    match = re.search(r"^\s+expected-commit: ([0-9a-f]{40})\s*$", text, re.M)
+    return match.group(1) if match else None
+
+
+def yaml_set_expected_commit(text: str, commit: str) -> str:
+    text, count = re.subn(
+        r"^(\s+expected-commit: )[0-9a-f]{40}", rf"\g<1>{commit}", text, count=1, flags=re.M
+    )
+    if count != 1:
+        raise UpdateError("cannot rewrite expected-commit")
+    return text
+
+
 def yaml_pin(text: str, name: str) -> str | None:
     match = re.search(rf"^\s+- {re.escape(name)}=(\S+)$", text, re.M)
     return match.group(1) if match else None
@@ -133,6 +158,33 @@ def check(root: pathlib.Path) -> list[str]:
             problems.append(f"pin for {name} is {pin}, lock has {version}")
     if registry[DEBUG_NAME]["current_version"] != debug_version(root):
         problems.append(f"{DISTRO}: {DEBUG_NAME} current_version != {debug_version(root)}")
+    if "glibc" in lock:
+        problems.extend(check_glibc(root, lock, registry))
+    return problems
+
+
+def check_glibc(root: pathlib.Path, lock: dict, registry: dict[str, dict]) -> list[str]:
+    problems: list[str] = []
+    commit = lock["glibc"]["commit"]
+    text = (root / GLIBC_YAML).read_text(encoding="utf-8")
+    version = f"{yaml_scalar(text, 'version')}-r{yaml_scalar(text, 'epoch')}"
+    if yaml_expected_commit(text) != commit:
+        problems.append(f"{GLIBC_YAML}: expected-commit != lock {commit}")
+    entry = registry[GLIBC_NAME]
+    if entry["current_version"] != version:
+        problems.append(f"{DISTRO}: {GLIBC_NAME} current_version != {version}")
+    current = next((r for r in entry["releases"] if r["version"] == entry["current_version"]), None)
+    if current is None or current["source"].get("commit") != commit:
+        problems.append(f"{DISTRO}: {GLIBC_NAME} current release commit != lock {commit}")
+    for name in GLIBC_SUBPACKAGES:
+        if registry[name]["current_version"] != version:
+            problems.append(f"{DISTRO}: {name} current_version != {version}")
+    cdx = json.loads((root / GLIBC_CDX).read_text(encoding="utf-8"))
+    properties = {p["name"]: p["value"] for p in cdx["components"][0]["properties"]}
+    if properties.get("baseless:package-version") != version:
+        problems.append(f"{GLIBC_CDX}: package-version != {version}")
+    if properties.get("baseless:upstream-commit") != commit:
+        problems.append(f"{GLIBC_CDX}: upstream-commit != lock {commit}")
     return problems
 
 
@@ -156,6 +208,85 @@ def fetch_index(lock: dict) -> dict[str, str]:
     url = f"{lock['alpine']['repository']}/x86_64/APKINDEX.tar.gz"
     with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 - fixed https URL
         return parse_apkindex(response.read())
+
+
+def fetch_glibc_commit(lock: dict) -> str:
+    """Commit đầu nhánh release glibc đang theo dõi (git ls-remote, không cần clone)."""
+    glibc = lock["glibc"]
+    ref = f"refs/heads/{glibc['branch']}"
+    try:
+        result = subprocess.run(
+            ["git", "ls-remote", glibc["repository"], ref],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as error:
+        raise UpdateError(f"cannot resolve {ref} of {glibc['repository']}: {error}") from error
+    fields = result.stdout.split()
+    if len(fields) != 2 or fields[1] != ref or not COMMIT_RE.match(fields[0]):
+        raise UpdateError(f"unexpected ls-remote output for {ref}: {result.stdout!r}")
+    return fields[0]
+
+
+def supersede(entry: dict, version: str, source: dict) -> None:
+    """Thêm release mới; release trước đó chuyển sang eol (commit cũ không còn được build)."""
+    for release in entry["releases"]:
+        if release["status"] == "supported":
+            release["status"] = "eol"
+    entry["releases"].insert(0, {"version": version, "status": "supported", "source": source})
+    entry["current_version"] = version
+
+
+def apply_glibc(root: pathlib.Path, commit: str) -> tuple[str, str] | None:
+    """Nâng glibc lên `commit`: tăng epoch, đồng bộ recipe, registry, CDX. Trả về (cũ, mới)."""
+    lock = read_lock(root)
+    old = lock["glibc"]["commit"]
+    if commit == old:
+        return None
+    if not COMMIT_RE.match(commit):
+        raise UpdateError(f"invalid glibc commit: {commit}")
+
+    path = root / GLIBC_YAML
+    text = path.read_text(encoding="utf-8")
+    base = yaml_scalar(text, "version")
+    epoch = int(yaml_scalar(text, "epoch")) + 1
+    version = f"{base}-r{epoch}"
+    text = yaml_set_package(yaml_set_expected_commit(text, commit), base, epoch)
+    path.write_text(text, encoding="utf-8")
+
+    registry_path = root / DISTRO
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    entries = {p["name"]: p for p in registry["packages"]}
+    parent = entries[GLIBC_NAME]
+    current = next(r for r in parent["releases"] if r["version"] == parent["current_version"])
+    source = copy.deepcopy(current["source"])
+    source["commit"] = commit
+    # Các patch backport tự bỏ qua khi bản sửa đã nằm trên nhánh; không khẳng định patch nào được áp dụng.
+    source.pop("patches", None)
+    supersede(parent, version, source)
+    for name in GLIBC_SUBPACKAGES:
+        supersede(entries[name], version, {"type": "subpackage", "parent": GLIBC_NAME})
+    registry_path.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
+
+    cdx_path = root / GLIBC_CDX
+    cdx = json.loads(cdx_path.read_text(encoding="utf-8"))
+    cdx["metadata"]["component"]["version"] = version
+    cdx["metadata"]["component"]["purl"] = f"pkg:oci/{GLIBC_NAME}@{version}"
+    component = cdx["components"][0]
+    properties = [p for p in component["properties"] if p["name"] != "baseless:patch-commit"]
+    for prop in properties:
+        if prop["name"] == "baseless:package-version":
+            prop["value"] = version
+        elif prop["name"] == "baseless:upstream-commit":
+            prop["value"] = commit
+    component["properties"] = properties
+    cdx_path.write_text(json.dumps(cdx, indent=2) + "\n", encoding="utf-8")
+
+    lock["glibc"]["commit"] = commit
+    write_lock(root, lock)
+    return old, commit
 
 
 def add_release(entry: dict, version: str, source: dict) -> None:
@@ -235,10 +366,14 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command == "update":
-            changes = apply_update(args.root, fetch_index(read_lock(args.root)))
+            lock = read_lock(args.root)
+            changes = apply_update(args.root, fetch_index(lock))
             for name, (old, new) in sorted(changes.items()):
                 print(f"{name}: {old} -> {new}")
-            if not changes:
+            glibc = apply_glibc(args.root, fetch_glibc_commit(lock)) if "glibc" in lock else None
+            if glibc:
+                print(f"glibc: {glibc[0][:10]} -> {glibc[1][:10]}")
+            if not changes and not glibc:
                 print("already up to date")
         problems = check(args.root)
     except UpdateError as error:
