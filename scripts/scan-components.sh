@@ -47,8 +47,16 @@ if [ -x "${trivy_bin}" ]; then
     "${report_dir}/alpine-runtime.cdx.json"
 fi
 
+# security/glibc.grype.yaml ignores unfixed glibc CVEs only until this date.
+glibc_ignore_expires="2027-01-31"
+if [[ "$(date -u +%F)" > "${glibc_ignore_expires}" ]]; then
+  echo "::error::security/glibc.grype.yaml expired on ${glibc_ignore_expires}; re-evaluate the glibc CVEs" >&2
+  exit 1
+fi
+
 scan_report "${report_dir}/glibc.json" \
   "sbom:${repo_root}/security/glibc.cdx.json" \
+  --config "${repo_root}/security/glibc.grype.yaml" \
   --vex "${repo_root}/security/glibc.openvex.json" \
   --fail-on negligible
 
