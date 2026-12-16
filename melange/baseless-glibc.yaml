@@ -47,15 +47,25 @@ pipeline:
   #
   # Backport fixes that are not on that head yet. A patch whose fix is already
   # on the branch is skipped; a patch that is neither applied nor applicable
-  # fails the build instead of shipping an unpatched glibc.
+  # fails the build instead of shipping an unpatched glibc. The branch carries
+  # the upstream commit, which can differ from the backport text, so a patch
+  # also counts as present when the regression test it adds already exists.
   - name: Apply glibc backports
     runs: |
+      already_present() {
+        git apply --reverse --check "$1" 2>/dev/null && return 0
+        created="$(awk '/^--- \/dev\/null/ { getline; sub(/^\+\+\+ b\//, ""); print }' "$1")"
+        [ -n "$created" ] || return 1
+        for file in $created; do
+          [ -e "$file" ] || return 1
+        done
+      }
       for patch in \
         melange/glibc-CVE-2026-84243.patch \
         melange/glibc-CVE-2026-115819.patch \
         melange/glibc-CVE-2026-100290.patch
       do
-        if git apply --reverse --check "$patch" 2>/dev/null; then
+        if already_present "$patch"; then
           echo "already on release branch: $patch"
         else
           git apply --check "$patch"
