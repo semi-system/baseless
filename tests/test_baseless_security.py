@@ -25,7 +25,9 @@ class BaselessSecurityTests(unittest.TestCase):
 
     def test_registered_inventory_passes(self):
         report = security.scan(
-            [security.Package("baseless-glibc", "2.44-r6", "x86_64")],
+            # The build resolves a newer glibc commit and bumps the epoch, so
+            # use whatever the registry marks as current rather than a fixed one.
+            [security.Package("baseless-glibc", self.registry["baseless-glibc"]["current_version"], "x86_64")],
             self.distro,
             self.registry,
             [],
