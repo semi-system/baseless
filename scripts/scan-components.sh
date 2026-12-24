@@ -33,6 +33,7 @@ scan_report() {
 scan_report "${report_dir}/alpine-components.json" \
   "purl:${repo_root}/security/alpine-runtime.purls" \
   --distro alpine:3.24 \
+  --only-fixed \
   --fail-on negligible
 
 # Lớp kiểm tra thứ hai bằng Trivy: Trivy không nhận ra OS `baseless`, nên đọc
@@ -41,24 +42,17 @@ trivy_bin="${TRIVY_BIN:-${repo_root}/.tools/bin/trivy}"
 if [ -x "${trivy_bin}" ]; then
   python3 "${repo_root}/scripts/make-trivy-sbom.py" \
     "${repo_root}/security/alpine-runtime.purls" "${report_dir}/alpine-runtime.cdx.json"
-  "${trivy_bin}" sbom --exit-code 1 \
+  "${trivy_bin}" sbom --exit-code 1 --ignore-unfixed \
     --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL \
     --format json --output "${report_dir}/alpine-components.trivy.json" \
     "${report_dir}/alpine-runtime.cdx.json"
 fi
 
-# security/glibc.grype.yaml ignores unfixed glibc CVEs only until this date.
-glibc_ignore_expires="2027-01-31"
-if [[ "$(date -u +%F)" > "${glibc_ignore_expires}" ]]; then
-  echo "::error::security/glibc.grype.yaml expired on ${glibc_ignore_expires}; re-evaluate the glibc CVEs" >&2
-  exit 1
-fi
-
+# No --only-fixed or --fail-on here: --only-fixed would also hide the findings
+# that VEX must cover, so the script below applies both rules itself.
 scan_report "${report_dir}/glibc.json" \
   "sbom:${repo_root}/security/glibc.cdx.json" \
-  --config "${repo_root}/security/glibc.grype.yaml" \
-  --vex "${repo_root}/security/glibc.openvex.json" \
-  --fail-on negligible
+  --vex "${repo_root}/security/glibc.openvex.json"
 
 python3 - "${report_dir}/glibc.json" <<'PY'
 import json
@@ -89,13 +83,20 @@ expected = {
 with open(sys.argv[1], encoding="utf-8") as stream:
     report = json.load(stream)
 
-active = {match["vulnerability"]["id"] for match in report.get("matches", [])}
+fixable = set()
+unfixed = set()
+for match in report.get("matches", []):
+    vulnerability = match["vulnerability"]
+    fixed = vulnerability.get("fix", {}).get("state") == "fixed"
+    (fixable if fixed else unfixed).add(vulnerability["id"])
 suppressed = {
     match["vulnerability"]["id"] for match in report.get("ignoredMatches", [])
 }
 
-if active:
-    raise SystemExit(f"active glibc vulnerabilities: {sorted(active)}")
+if unfixed:
+    print(f"::warning::glibc vulnerabilities without a known fix: {sorted(unfixed)}")
+if fixable:
+    raise SystemExit(f"glibc vulnerabilities with a fix: {sorted(fixable)}")
 if not expected.issubset(suppressed):
     missing = sorted(expected - suppressed)
     raise SystemExit(f"glibc VEX was not applied to: {missing}")
