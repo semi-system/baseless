@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: keys
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Phiên bản upstream được giải quyết lúc build và KHÔNG commit vào repo.
       # Chỉ job này tải APKINDEX; job sau dùng lại đúng các file này qua artifact.
@@ -38,7 +38,7 @@ jobs:
         run: python3 scripts/update-upstream.py update
 
       - name: Upload resolved upstream versions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: upstream-resolved
           path: |
@@ -72,7 +72,7 @@ jobs:
             bash scripts/build-packages.sh x86_64
 
       - name: Upload built packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: packages-x86_64
           path: packages/**
@@ -87,18 +87,18 @@ jobs:
       packages: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download resolved upstream versions
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: upstream-resolved
           path: .
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Download built packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: packages-*
           path: packages
@@ -108,7 +108,7 @@ jobs:
         run: bash scripts/install-tools.sh "$PWD/.tools/bin"
 
       - name: Build static image for scan
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile.strict
@@ -132,7 +132,7 @@ jobs:
           exit-code: '1'
 
       - name: Build glibc image for scan
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile.strict
@@ -226,7 +226,7 @@ jobs:
 
       - name: Upload security evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: baseless-security-${{ github.sha }}
           path: |
