@@ -29,13 +29,13 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Tools pinned under a `# renovate:` comment, with their SHA256",
+      "description": "Tools pinned under a `# renovate:` comment, with their checksum or image digest",
       "managerFilePatterns": [
         "/^\\.github/workflows/.+\\.ya?ml$/",
         "/^scripts/.+\\.sh$/"
       ],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+(?:: |=)\\\"?(?<currentValue>v[\\d.]+)\\\"?(?:\\s+\\w+_SHA256(?:: |=)\\\"(?<currentDigest>[a-f0-9]{64})\\\")?"
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\s+[\\w-]+(?:: |=)\\\"?(?<currentValue>v?[\\d.]+)\\\"?(?:\\s+\\w+_(?:SHA256|DIGEST)(?:: |=)\\\"(?<currentDigest>(?:sha256:)?[a-f0-9]{64})\\\")?"
       ]
     },
     {
