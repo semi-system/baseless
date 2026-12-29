@@ -1,0 +1,53 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Weekly updates, merged automatically once every check passes",
+  "extends": [
+    "config:recommended"
+  ],
+  "timezone": "Asia/Ho_Chi_Minh",
+  "schedule": [
+    "before 9am on monday"
+  ],
+  "minimumReleaseAge": "3 days",
+  "prHourlyLimit": 0,
+  "automerge": true,
+  "automergeStrategy": "squash",
+  "platformAutomerge": false,
+  "packageRules": [
+    {
+      "description": "One weekly PR for everything except majors, so a broken major cannot hold the rest back",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "non-major updates"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tools pinned under a `# renovate:` comment, with their SHA256",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/",
+        "/^scripts/.+\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+(?:: |=)\\\"?(?<currentValue>v[\\d.]+)\\\"?(?:\\s+\\w+_SHA256(?:: |=)\\\"(?<currentDigest>[a-f0-9]{64})\\\")?"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Ephemeral registry used by the build workflow",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "\\s(?<depName>registry):(?<currentValue>[\\w.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ]
+}
