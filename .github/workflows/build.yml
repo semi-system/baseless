@@ -19,9 +19,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # renovate: datasource=github-release-attachments depName=aquasecurity/trivy
-  TRIVY_VERSION: "v0.76.1"
-  TRIVY_SHA256: "c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0"
+  # renovate: datasource=docker depName=aquasec/trivy versioning=docker
+  TRIVY_VERSION: "0.76.1"
+  TRIVY_DIGEST: "sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c"
   # renovate: datasource=github-release-attachments depName=anchore/grype
   GRYPE_VERSION: "v0.121.0"
   GRYPE_SHA256: "64e07133d3486115de647a66581461dccf5c732748a0a3119077395565f15519"
@@ -147,7 +147,7 @@ jobs:
         with:
           image-ref: local/baseless-static-scan:amd64
           scanners: secret
-          version: ${{ env.TRIVY_VERSION }}
+          version: v${{ env.TRIVY_VERSION }}
           exit-code: '1'
 
       - name: Build glibc image for scan
@@ -169,7 +169,7 @@ jobs:
         with:
           image-ref: local/baseless-glibc-scan:amd64
           scanners: secret
-          version: ${{ env.TRIVY_VERSION }}
+          version: v${{ env.TRIVY_VERSION }}
           exit-code: '1'
 
       - name: Start ephemeral registry
@@ -194,9 +194,10 @@ jobs:
         run: |
           mkdir -p .tools/bin .tools/downloads
 
-          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/trivy_${TRIVY_VERSION#v}_Linux-64bit.tar.gz" -o .tools/downloads/trivy.tar.gz
-          echo "${TRIVY_SHA256}  .tools/downloads/trivy.tar.gz" | sha256sum -c -
-          tar -xzf .tools/downloads/trivy.tar.gz -C .tools/bin trivy
+          # The official image holds the same binary as the GitHub release.
+          trivy="$(docker create "aquasec/trivy:${TRIVY_VERSION}@${TRIVY_DIGEST}")"
+          docker cp "${trivy}:/usr/local/bin/trivy" .tools/bin/trivy
+          docker rm "${trivy}" >/dev/null
 
           curl -fsSL "https://github.com/anchore/grype/releases/download/${GRYPE_VERSION}/grype_${GRYPE_VERSION#v}_linux_amd64.tar.gz" -o .tools/downloads/grype.tar.gz
           echo "${GRYPE_SHA256}  .tools/downloads/grype.tar.gz" | sha256sum -c -
