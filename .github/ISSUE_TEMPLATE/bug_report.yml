@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work. Vietnamese and English are both welcome.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everybody can read this.** Remove passwords, keys, addresses and hostnames first.
+        Security problems go through **Security → Report a vulnerability**, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      description: The smallest Dockerfile, command or configuration that shows it.
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: "Image (`static`, `glibc`, `debug`), package or script"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Image and environment
+      placeholder: "baseless-glibc, digest or tag, Docker version"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      render: text
