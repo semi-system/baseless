@@ -2,6 +2,8 @@
 
 Report vulnerabilities privately through GitHub Security Advisories for this repository. Do not include secrets or private signing keys in a public issue.
 
+What to include in a report, and when you hear from us, is in the [security policy of Semi System](https://github.com/semi-system/.github/blob/main/SECURITY.md#reporting-a-vulnerability).
+
 Baseless release images are promoted only after the pinned security gates pass at every severity. The Grype and Trivy gates block on CVEs that have a known fix; unfixed CVEs do not block a release. Trivy scans the candidate image contents for secrets. Baseless owns an OSV namespace rather than pretending to be Alpine or Wolfi: `security/distro.json` is the package/provenance registry, `security/osv/` is the authoritative advisory feed, and `scripts/baseless_security.py` fails closed when an image contains an unknown Baseless package, a version not covered by the registry, malformed advisory data, or an affected package version.
 
 The stable machine identity is `ID=baseless`, `VERSION_ID=2026.10`, ecosystem `Baseless`, and CPE vendor/product `morningstar-sudo:baseless`. These identifiers are release API: changing one requires a migration plan for the advisory feed, scanner integrations, and downstream policy. `scan/action.yml` exposes the same fail-closed policy to downstream image workflows.

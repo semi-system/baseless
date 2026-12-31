@@ -1,7 +1,7 @@
 # Contributing to baseless
 
 Bug reports, fixes and ideas are welcome, in Vietnamese or English. Please read the
-[code of conduct](CODE_OF_CONDUCT.md) first. Security problems do **not** go into an issue: see [SECURITY.md](SECURITY.md).
+[code of conduct](https://github.com/semi-system/.github/blob/main/CODE_OF_CONDUCT.md) first. Security problems do **not** go into an issue: see [SECURITY.md](SECURITY.md).
 
 ## Reporting a bug
 
